@@ -20,6 +20,7 @@ import org.noise_planet.noisemodelling.pathfinder.utils.geometry.CurvedProfileGe
 
 import java.util.*;
 
+import static org.noise_planet.noisemodelling.pathfinder.PathFinder.coordinateToVector;
 import static org.noise_planet.noisemodelling.pathfinder.PathFinder.cutRoofPointsWithPlane;
 import static org.noise_planet.noisemodelling.pathfinder.PathFinder.filterPointsBySide;
 
@@ -33,6 +34,7 @@ public final class BuildingIntersectionPathVisitor implements ItemVisitor {
     PreparedLineString seg;
     Set<Integer> pushedBuildingsWideAnglePoints = new HashSet<>();
     Set<Integer> pushedWallsPoints = new HashSet<>();
+    private final List<Integer> wallsOnLine = new ArrayList<>();
     ProfileBuilder profileBuilder;
     Plane cutPlane;
     List<Coordinate> input;
@@ -95,10 +97,48 @@ public final class BuildingIntersectionPathVisitor implements ItemVisitor {
             // Check if the wall intersects with the segment (only in 2D so it is useless to have a curved path)
             if(processedObstruction.getLineSegment().distance(intersectionLine) < ProfileBuilder.epsilon) {
                 addItem(id);
+                if(processedObstruction instanceof Wall) {
+                    wallsOnLine.add(id);
+                }
             }
         }
     }
 
+
+    /**
+     * Add the obstacles touching those crossed by the line between p1 and p2, and so on, as they act as a single
+     * obstacle. Obstacles entirely below the ray do not connect their neighbours.
+     */
+    public void addTouchingObstacles() {
+        Set<Integer> reachedObstacles = new HashSet<>();
+        Deque<Integer> walls = new ArrayDeque<>(wallsOnLine);
+        while (!walls.isEmpty()) {
+            int id = walls.poll();
+            Wall wall = (Wall) profileBuilder.getProcessedObstructions().get(id);
+            if(reachedObstacles.add(ProfileBuilder.getObstacleKey(wall))) {
+                addItem(id);
+                List<Integer> touchingWalls = profileBuilder.getTouchingWalls(wall);
+                if(!touchingWalls.isEmpty() && isAboveRay(wall)) {
+                    walls.addAll(touchingWalls);
+                }
+            }
+        }
+    }
+
+    /**
+     * @param wall Wall of a building or wall alone
+     * @return True if a part of the building or wall is above the ray between p1 and p2
+     */
+    private boolean isAboveRay(Wall wall) {
+        List<Coordinate> topPoints = wall.type == ProfileBuilder.IntersectionType.BUILDING ?
+                profileBuilder.getPrecomputedWideAnglePoints(wall.originId + 1) :
+                Arrays.asList(wall.line.p0, wall.line.p1);
+        if(curved) {
+            topPoints = Arrays.asList(CurvedProfileGenerator.applyTransformation(p1, p2,
+                    topPoints.toArray(new Coordinate[0]), false));
+        }
+        return topPoints.stream().anyMatch(point -> cutPlane.getOffset(coordinateToVector(point)) >= 0);
+    }
 
     /**
      * Add a wall (segment alone or from a segment of a building polygon) to the input list if not already done.

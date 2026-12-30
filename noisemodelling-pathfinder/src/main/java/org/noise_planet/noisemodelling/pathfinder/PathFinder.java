@@ -551,6 +551,7 @@ public class PathFinder {
         buildingIntersectionPathVisitor.setCurved(curved);
 
         data.profileBuilder.getWallsOnPath(p1, p2, buildingIntersectionPathVisitor);
+        buildingIntersectionPathVisitor.addTouchingObstacles();
 
         ConvexHull convexHull = new ConvexHull(input.toArray(new Coordinate[0]), GEOMETRY_FACTORY);
         Geometry convexhull = convexHull.getConvexHull();

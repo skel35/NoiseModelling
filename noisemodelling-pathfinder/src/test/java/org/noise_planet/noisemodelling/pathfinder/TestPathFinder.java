@@ -492,4 +492,43 @@ public class TestPathFinder {
         assertEquals(p1, ray.getLast());
 
     }
+
+    /**
+     * Side path around buildings and walls touching the obstacle crossed by the direct ray
+     */
+    @Test
+    public void testSideHullTouchingObstacles() {
+        assertLeftmostX(-40, new double[][] {{-40, -20, 10}, {-20, 0, 10}, {0, 20, 10}});
+        assertLeftmostX(-20, new double[][] {{-20, 0.5, 10}, {0, 20, 10}});
+        assertLeftmostX(-20, new double[][] {{-20, -0.01, 10}, {0, 20, 10}});
+        assertLeftmostX(0, new double[][] {{-40, -1, 10}, {0, 20, 10}});
+        assertLeftmostX(0, new double[][] {{-40, -20, 10}, {-20, 0, 0.5}, {0, 20, 10}});
+        assertLeftmostX(-30, new double[][] {{0, 20, 10}}, new double[] {-30, 0});
+        assertLeftmostX(-30, new double[][] {{-30, 0, 10}}, new double[] {0, 20});
+        assertLeftmostX(-30, new double[][] {}, new double[] {-30, 0}, new double[] {0, 20});
+    }
+
+    /**
+     * @param expectedX Smallest x of the path on the side of the negative x
+     * @param boxes Minimum x, maximum x and height of buildings with y from 10 to 20
+     * @param walls Minimum x and maximum x of walls of 10 m high at y 15
+     */
+    private static void assertLeftmostX(double expectedX, double[][] boxes, double[]... walls) {
+        ProfileBuilder builder = new ProfileBuilder();
+        for (double[] box : boxes) {
+            builder.addBuilding(new Coordinate[] {new Coordinate(box[0], 10, box[2]), new Coordinate(box[1], 10, box[2]),
+                    new Coordinate(box[1], 20, box[2]), new Coordinate(box[0], 20, box[2]),
+                    new Coordinate(box[0], 10, box[2])});
+        }
+        for (double[] wall : walls) {
+            builder.addWall(new Coordinate[] {new Coordinate(wall[0], 15, 10), new Coordinate(wall[1], 15, 10)}, -1);
+        }
+        builder.finishFeeding();
+        PathFinder pathFinder = new PathFinder(new Scene(builder));
+        for (boolean curved : new boolean[] {false, true}) {
+            List<Coordinate> path = pathFinder.computeSideHull(false, new Coordinate(10, 100, 0.05),
+                    new Coordinate(0, 0, 1.5), curved);
+            assertEquals(expectedX, path.stream().mapToDouble(c -> c.x).min().orElseThrow(), 0.05);
+        }
+    }
 }

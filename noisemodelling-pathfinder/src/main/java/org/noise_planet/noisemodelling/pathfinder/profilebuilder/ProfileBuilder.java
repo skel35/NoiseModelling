@@ -32,6 +32,7 @@ import org.slf4j.LoggerFactory;
 
 import java.text.DecimalFormat;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -57,6 +58,7 @@ public class ProfileBuilder {
     private boolean isFeedingFinished = false;
     /** Wide angle points of a building polygon */
     private final Map<Integer, ArrayList<Coordinate>> buildingsWideAnglePoints = new HashMap<>();
+    private final Map<Integer, List<Integer>> touchingWalls = new ConcurrentHashMap<>();
     /** Building RTree node capacity. */
     private int buildingNodeCapacity = TREE_NODE_CAPACITY;
     /** Topographic RTree node capacity. */
@@ -1704,6 +1706,39 @@ public class ProfileBuilder {
         }
         verticesBuilding.add(verticesBuilding.get(0));
         return verticesBuilding;
+    }
+
+    /**
+     * @param wall Wall of a building or wall alone
+     * @return Identifier shared by all the walls of a building, unique for a wall alone
+     */
+    static int getObstacleKey(Wall wall) {
+        return wall.type == IntersectionType.BUILDING ? wall.originId : -1 - wall.originId;
+    }
+
+    /**
+     * Walls of the other obstacles closer than {@link #wideAngleTranslationEpsilon} to the building or wall alone,
+     * computed on the first request. A diffraction point cannot go between such obstacles.
+     *
+     * @param wall Wall of a building or wall alone
+     * @return Processed obstructions indices of the walls
+     */
+    List<Integer> getTouchingWalls(Wall wall) {
+        return touchingWalls.computeIfAbsent(getObstacleKey(wall), key -> {
+            Geometry outline = wall.type == IntersectionType.BUILDING ?
+                    buildings.get(wall.originId).poly.getBoundary() : wall.line.toGeometry(FACTORY);
+            Envelope envelope = new Envelope(outline.getEnvelopeInternal());
+            envelope.expandBy(wideAngleTranslationEpsilon);
+            List<Integer> touching = new ArrayList<>();
+            rtree.query(envelope, item -> {
+                int id = (Integer) item;
+                if(processedObstructions.get(id) instanceof Wall other && getObstacleKey(other) != key
+                        && outline.isWithinDistance(other.line.toGeometry(FACTORY), wideAngleTranslationEpsilon)) {
+                    touching.add(id);
+                }
+            });
+            return touching;
+        });
     }
 
     /**
